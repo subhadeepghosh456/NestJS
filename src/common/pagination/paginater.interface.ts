@@ -2,7 +2,7 @@ export interface Paginated<T>{
     data:T[],
     meta:{
         totalItems:number,
-        itemCount:number,
+        // itemCount:number,
         itemsPerPage:number,
         totalPages:number,
         currentPage:number

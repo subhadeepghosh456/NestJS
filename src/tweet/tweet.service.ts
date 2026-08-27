@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { UsersService } from 'src/users/users.service';
 import { Tweet } from './tweet.entity';
@@ -9,6 +13,8 @@ import { HashTag } from 'src/hashtag/hashtag.entity';
 import { UpdateTweetDto } from './dtos/updaye-tweet.dto';
 import { PaginationQueryDto } from 'src/common/pagination/dto/pagination-query.dto';
 import { PaginationProvider } from 'src/common/pagination/pagination.provider';
+import { Paginated } from 'src/common/pagination/paginater.interface';
+import { ActiveUserType } from 'src/interfaces/active-user-type.interface';
 
 @Injectable()
 export class TweetService {
@@ -17,10 +23,13 @@ export class TweetService {
     private readonly hasgTagService: HashtagService,
     @InjectRepository(Tweet)
     private readonly tweetRepository: Repository<Tweet>,
-    private readonly paginationProvider: PaginationProvider
+    private readonly paginationProvider: PaginationProvider,
   ) {}
 
-  public async getTweets(userId: number, pageQueryDto: PaginationQueryDto) {
+  public async getTweets(
+    userId: number,
+    pageQueryDto: PaginationQueryDto,
+  ): Promise<Paginated<Tweet>> {
     // const { page, limit } = pageQueryDto;
     let user = await this.usersService.FindUserById(userId);
 
@@ -28,16 +37,20 @@ export class TweetService {
       throw new NotFoundException(`User with id ${userId} not found`);
     }
     // return await this.tweetRepository.find({
-      // where: { user: { id: userId } },
-      // relations: {
-      //   user: true,
-      //   hashtags: true,
-      // },
-      // skip: (page - 1) * limit,
-      // take: limit,
+    // where: { user: { id: userId } },
+    // relations: {
+    //   user: true,
+    //   hashtags: true,
+    // },
+    // skip: (page - 1) * limit,
+    // take: limit,
     // });
 
-    return await this.paginationProvider.paginateQuery(pageQueryDto, this.tweetRepository, { user: { id: userId } });
+    return await this.paginationProvider.paginateQuery(
+      pageQueryDto,
+      this.tweetRepository,
+      { user: { id: userId } },
+    );
   }
 
   // public async CreateTweet(createTweetDto: CreateTweetDto) {
@@ -59,12 +72,14 @@ export class TweetService {
   //   return await this.tweetRepository.save(tweet);
   // }
 
-  public async createTweet(createTweetDto: CreateTweetDto) {
-    const user = await this.usersService.FindUserById(createTweetDto.userId);
+  public async createTweet(
+    createTweetDto: CreateTweetDto,
+    activeUser: ActiveUserType,
+  ) {
+    const user = await this.usersService.FindUserById(activeUser.sub);
+
     if (!user) {
-      throw new NotFoundException(
-        `User with id ${createTweetDto.userId} not found`,
-      );
+      throw new NotFoundException(`User with id ${activeUser.sub} not found`);
     }
 
     let hashtags: HashTag[] | undefined;
@@ -74,7 +89,11 @@ export class TweetService {
       );
     }
 
-    const { userId, hashtags: _, ...tweetData } = createTweetDto;
+    if (createTweetDto.hashtags?.length !== hashtags?.length) {
+      throw new BadRequestException();
+    }
+
+    const { hashtags: _, ...tweetData } = createTweetDto;
 
     const tweet = this.tweetRepository.create({
       ...tweetData,
@@ -105,7 +124,7 @@ export class TweetService {
     return await this.tweetRepository.save(tweet);
   }
 
-  async deleteTweet(id:number) {
+  async deleteTweet(id: number) {
     await this.tweetRepository.delete({ id: id });
     return { message: `Tweet with id ${id} deleted successfully` };
   }

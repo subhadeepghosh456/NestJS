@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Inject,
   RequestTimeoutException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { AuthService } from 'src/auth/auth.service';
 import { Repository } from 'typeorm';
@@ -12,23 +13,39 @@ import { User } from './user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CreateUserDto } from './dtos/create-user.dto';
 import { Profile } from 'src/profile/profile.entity';
+import { PaginationProvider } from 'src/common/pagination/pagination.provider';
+import { PaginationQueryDto } from 'src/common/pagination/dto/pagination-query.dto';
+import { Paginated } from 'src/common/pagination/paginater.interface';
+import { HashingProvider } from 'src/auth/provider/hashing.provider';
 
 export class UsersService {
   constructor(
     @InjectRepository(User)
-    private userRepository: Repository<User>,
+    private readonly userRepository: Repository<User>,
 
     @InjectRepository(Profile)
-    private profileRepository: Repository<Profile>,
+    private readonly profileRepository: Repository<Profile>,
+    private readonly paginationProvider: PaginationProvider,
+    @Inject(forwardRef(() => HashingProvider))
+    private readonly hashingProvider: HashingProvider,
   ) {}
 
-  async getAllUsers() {
+  async getAllUsers(
+    paginationQueryDto: PaginationQueryDto,
+  ): Promise<Paginated<User>> {
     try {
-      return await this.userRepository.find({
-        relations: {
-          profile: true,
-        },
-      });
+      return await this.paginationProvider.paginateQuery(
+        paginationQueryDto,
+        this.userRepository,
+        undefined,
+        { profile: true },
+      );
+
+      // return await this.userRepository.find({
+      //   relations: {
+      //     profile: true,
+      //   },
+      // });
     } catch (error) {
       throw new RequestTimeoutException(
         'An error occurred while fetching users',
@@ -39,19 +56,6 @@ export class UsersService {
     }
   }
 
-  // public async createUser(userDto: CreateUserDto) {
-  //   const user = await this.userRepository.findOne({
-  //     where: { email: userDto.email },
-  //   });
-
-  //   if (user) {
-  //     return 'The user with the give email already exist';
-  //   }
-
-  //   let newUser:User  = this.userRepository.create(userDto);
-  //   newUser = await this.userRepository.save(newUser);
-  //   return newUser;
-  // }
 
   public async createUser(userDto: CreateUserDto) {
     // userDto.profile = userDto.profile ?? {};
@@ -71,7 +75,7 @@ export class UsersService {
       let user = this.userRepository.create({
         username: userDto.username,
         email: userDto.email,
-        password: userDto.password,
+        password: await this.hashingProvider.hashPassword(userDto.password),
         profile: userDto.profile ?? {},
       });
 
@@ -121,5 +125,23 @@ export class UsersService {
     await this.userRepository.delete({ id: id });
 
     return { message: `User with id ${id} deleted successfully` };
+  }
+
+  async findUserByUserName(username: string) {
+    let user: User | null = null;
+
+    try {
+      user = await this.userRepository.findOneBy({ username: username });
+    } catch (error) {
+      throw new RequestTimeoutException(error, {
+        description: 'User with given username could not be found!',
+      });
+    }
+
+    if (!user) {
+      throw new UnauthorizedException('User does not exist!');
+    }
+
+    return user;
   }
 }

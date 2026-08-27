@@ -46,8 +46,8 @@ export class User {
   })
   profile?: Profile;
 
- @OneToMany(()=>Tweet,(tweet)=>tweet.user)
-  tweets!:Tweet[]
+  @OneToMany(() => Tweet, (tweet) => tweet.user)
+  tweets!: Tweet[];
 
   @CreateDateColumn()
   createdAt!: Date;
